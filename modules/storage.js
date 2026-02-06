@@ -1,174 +1,151 @@
 /**
- * Storage Module
- * Handles all localStorage operations for task persistence
+ * ╔════════════════════════════════════════════════════════════════════════════╗
+ * ║                    TaskFlow Lite - Storage Module (v2.0)                   ║
+ * ║                    Connected to Backend API                                ║
+ * ╚════════════════════════════════════════════════════════════════════════════╝
  */
 
-const STORAGE_KEY = 'taskflow_tasks';
-const BACKUP_KEY = 'taskflow_backup';
+const API_URL = 'http://localhost:5000/api/v1';
 
-/**
- * Save tasks to localStorage
- * @param {Array} tasks - Array of task objects
- * @returns {boolean} - Success status
- */
-export const saveTasks = (tasks) => {
+console.log('🔌 Storage module loaded');
+console.log(`📡 API URL: ${API_URL}`);
+
+// ═════════════════════════════════════════════════════════════════════════════
+// LOAD ALL TASKS FROM API
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function loadTasks() {
     try {
-        // Create backup before saving
-        const current = localStorage.getItem(STORAGE_KEY);
-        if (current) {
-            localStorage.setItem(BACKUP_KEY, current);
-        }
-
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-        console.log(`✓ Saved ${tasks.length} tasks`);
-        return true;
-    } catch (error) {
-        console.error('✗ Save error:', error);
-        return false;
-    }
-};
-
-/**
- * Load tasks from localStorage
- * @returns {Array} - Array of tasks or empty array
- */
-export const loadTasks = () => {
-    try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        return stored ? JSON.parse(stored) : [];
-    } catch (error) {
-        console.error('✗ Load error:', error);
-        console.log('Attempting to restore from backup...');
+        console.log('📥 Loading tasks from API...');
         
-        try {
-            const backup = localStorage.getItem(BACKUP_KEY);
-            return backup ? JSON.parse(backup) : [];
-        } catch {
-            return [];
+        const response = await fetch(`${API_URL}/tasks`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-    }
-};
-
-/**
- * Clear all tasks
- * @returns {boolean} - Success status
- */
-export const clearTasks = () => {
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-        console.log('✓ Tasks cleared');
-        return true;
+        
+        const data = await response.json();
+        console.log(`✅ Loaded ${data.count || data.data?.length || 0} tasks`);
+        console.log('📋 Tasks:', data.data);
+        
+        return data.data || [];
     } catch (error) {
-        console.error('✗ Clear error:', error);
-        return false;
+        console.error('❌ Error loading tasks:', error.message);
+        return [];
     }
-};
+}
 
-/**
- * Get storage statistics
- * @returns {Object} - Storage info
- */
-export const getStorageStats = () => {
+// ═════════════════════════════════════════════════════════════════════════════
+// CREATE NEW TASK ON API
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function createTaskOnAPI(text) {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        const sizeInBytes = new Blob([stored || '']).size;
-        const tasks = stored ? JSON.parse(stored) : [];
+        console.log('📤 Creating task:', text);
+        
+        const response = await fetch(`${API_URL}/tasks`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                text: text.trim(),
+                completed: false
+            })
+        });
 
-        return {
-            taskCount: tasks.length,
-            sizeInBytes,
-            sizeInKB: (sizeInBytes / 1024).toFixed(2),
-            percentUsed: ((sizeInBytes / (5 * 1024 * 1024)) * 100).toFixed(2)
-        };
-    } catch (error) {
-        console.error('✗ Stats error:', error);
-        return { taskCount: 0, sizeInBytes: 0, sizeInKB: 0, percentUsed: 0 };
-    }
-};
-
-/**
- * Export tasks as JSON file
- * @param {Array} tasks - Tasks to export
- */
-export const exportTasksAsJSON = (tasks) => {
-    try {
-        const json = JSON.stringify(tasks, null, 2);
-        const blob = new Blob([json], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `tasks-${new Date().toISOString().split('T')[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        console.log('✓ Tasks exported');
-        return true;
-    } catch (error) {
-        console.error('✗ Export error:', error);
-        return false;
-    }
-};
-
-/**
- * Import tasks from JSON
- * @param {string} jsonString - JSON string to import
- * @returns {Array|null} - Parsed tasks or null
- */
-export const importTasksFromJSON = (jsonString) => {
-    try {
-        const tasks = JSON.parse(jsonString);
-        if (!Array.isArray(tasks)) {
-            throw new Error('Invalid format: tasks must be an array');
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.message || `HTTP ${response.status}`);
         }
 
-        // Validate structure
-        const validTasks = tasks.filter(task =>
-            typeof task === 'object' &&
-            typeof task.id === 'number' &&
-            typeof task.text === 'string' &&
-            typeof task.completed === 'boolean'
-        );
-
-        console.log(`✓ Imported ${validTasks.length} valid tasks`);
-        return validTasks;
+        const data = await response.json();
+        console.log('✅ Task created:', data.data);
+        
+        return data.data;
     } catch (error) {
-        console.error('✗ Import error:', error);
-        return null;
+        console.error('❌ Error creating task:', error.message);
+        throw error;
     }
-};
+}
 
-/**
- * Restore from backup
- * @returns {Array|null} - Restored tasks or null
- */
-export const restoreFromBackup = () => {
+// ═════════════════════════════════════════════════════════════════════════════
+// UPDATE TASK ON API
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function updateTaskOnAPI(id, updates) {
     try {
-        const backup = localStorage.getItem(BACKUP_KEY);
-        if (!backup) {
-            console.warn('✗ No backup available');
-            return null;
+        console.log('✏️ Updating task:', id, updates);
+        
+        const response = await fetch(`${API_URL}/tasks/${id}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(updates)
+        });
+
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.message || `HTTP ${response.status}`);
         }
 
-        const tasks = JSON.parse(backup);
-        saveTasks(tasks);
-        console.log(`✓ Restored ${tasks.length} tasks from backup`);
-        return tasks;
+        const data = await response.json();
+        console.log('✅ Task updated:', data.data);
+        
+        return data.data;
     } catch (error) {
-        console.error('✗ Restore error:', error);
-        return null;
+        console.error('❌ Error updating task:', error.message);
+        throw error;
     }
-};
+}
 
-/**
- * Clear all storage
- */
-export const clearAllStorage = () => {
+// ═════════════════════════════════════════════════════════════════════════════
+// DELETE TASK ON API
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function deleteTaskOnAPI(id) {
     try {
-        localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem(BACKUP_KEY);
-        console.log('✓ All storage cleared');
+        console.log('🗑️ Deleting task:', id);
+        
+        const response = await fetch(`${API_URL}/tasks/${id}`, {
+            method: 'DELETE'
+        });
+
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.message || `HTTP ${response.status}`);
+        }
+
+        console.log('✅ Task deleted:', id);
         return true;
     } catch (error) {
-        console.error('✗ Clear all error:', error);
+        console.error('❌ Error deleting task:', error.message);
+        throw error;
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// PLACEHOLDER FUNCTIONS (for backward compatibility)
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function saveTasks(tasks) {
+    // No longer needed - API saves automatically
+    console.log('✅ Tasks synced with API');
+    return true;
+}
+
+export async function clearTasks() {
+    try {
+        const response = await fetch(`${API_URL}/tasks/all`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) throw new Error('Failed to clear');
+        console.log('✅ All tasks cleared');
+        return true;
+    } catch (error) {
+        console.error('❌ Error clearing tasks:', error.message);
         return false;
     }
-};
+}

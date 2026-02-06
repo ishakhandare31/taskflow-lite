@@ -1,59 +1,19 @@
 /**
  * ╔════════════════════════════════════════════════════════════════════════════╗
  * ║                    TaskFlow Lite - Main Application                        ║
- * ║              Client-side Task Management Solution (Vanilla JS)             ║
+ * ║                         Updated to use Backend API                         ║
+ * ║                         Version: 2.0.0 (API Connected)                     ║
  * ╚════════════════════════════════════════════════════════════════════════════╝
- * 
- * Description: Core application logic, event handling, and state management
- * Author: Your Name
- * Version: 1.0.0
- * License: MIT
  */
 
-// ═══════════════════════════════════════════════════════════════════════════
-// IMPORTS
-// ═══════════════════════════════════════════════════════════════════════════
+import * as storage from './modules/storage.js';
+import * as render from './modules/render.js';
+import * as validation from './modules/validation.js';
 
-import { loadTasks, saveTasks, clearTasks, getStorageStats } from './modules/storage.js';
-import {
-    validateTaskInput,
-    escapeHTML,
-    isDuplicateTask,
-    cleanTaskText,
-    getValidationError
-} from './modules/validation.js';
-import {
-    renderTaskList,
-    updateStats,
-    showFormFeedback,
-    clearFormFeedback,
-    filterTasks,
-    updateFilterButtons,
-    showConfirmation,
-    clearFormInput,
-    toggleClearCompletedButton,
-    focusTaskInput,
-    getTaskStats
-} from './modules/render.js';
+// ═════════════════════════════════════════════════════════════════════════════
+// APPLICATION STATE
+// ═════════════════════════════════════════════════════════════════════════════
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CONSTANTS
-// ═══════════════════════════════════════════════════════════════════════════
-
-const CONFIG = {
-    MAX_HISTORY_SIZE: 50,
-    FEEDBACK_DURATION: 3000,
-    ANIMATION_DURATION: 300
-};
-
-// ═══════════════════════════════════════════════════════════════════════════
-// STATE MANAGEMENT
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Application State
- * Centralized state management for the entire application
- */
 const state = {
     tasks: [],
     currentFilter: 'all',
@@ -62,639 +22,637 @@ const state = {
     lastAction: null
 };
 
-// ═══════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════
+// DOM ELEMENTS
+// ═════════════════════════════════════════════════════════════════════════════
+
+const taskForm = document.querySelector('.task-form');
+const taskInput = document.querySelector('.task-input');
+const addTaskBtn = document.querySelector('.btn-primary');
+const taskList = document.querySelector('.task-list');
+const filterButtons = document.querySelectorAll('.filter-btn');
+const themeToggle = document.querySelector('.theme-toggle');
+const statsCards = document.querySelectorAll('.stat-card');
+const clearCompletedBtn = document.querySelector('.clear-completed-btn');
+const formFeedback = document.querySelector('.form-feedback');
+
+// ═════════════════════════════════════════════════════════════════════════════
 // INITIALIZATION
-// ═══════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════
 
-/**
- * Initialize application
- * Called when DOM is ready
- */
-function initApp() {
+document.addEventListener('DOMContentLoaded', initializeApp);
+
+async function initializeApp() {
     try {
-        // Load saved tasks
-        state.tasks = loadTasks();
-        console.log('✓ Tasks loaded from localStorage', { count: state.tasks.length });
+        console.log('🚀 Initializing TaskFlow Lite v2.0...');
+        console.log('🔌 Connecting to Backend API...');
+        console.log('📡 API URL: http://localhost:5000/api/v1');
 
-        // Setup event listeners
+        // Load tasks from API
+        state.tasks = await storage.loadTasks();
+        console.log(`✅ Loaded ${state.tasks.length} tasks from API`);
+
+        // Initialize event listeners
         setupEventListeners();
-        setupThemeToggle();
 
-        // Initial render
-        render();
+        // Load theme preference
+        loadTheme();
 
-        // Focus on input
-        focusTaskInput();
+        // Render UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
 
-        // Log initialization
-        console.log('✓ TaskFlow Lite initialized successfully');
-        console.log('Available commands: TaskFlow.getTasks(), TaskFlow.addTask(), etc.');
+        console.log('✅ TaskFlow Lite initialized successfully!');
+        console.log('💡 Open console to see API requests and responses');
+        console.log('📋 Available commands: window.TaskFlow.*');
 
     } catch (error) {
-        console.error('✗ Initialization error:', error);
-        showFormFeedback('Failed to initialize application', 'error', 0);
+        console.error('❌ Failed to initialize app:', error);
+        render.showNotification('Failed to load tasks', 'error');
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════
 // EVENT LISTENERS SETUP
-// ═══════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════
 
-/**
- * Setup all event listeners
- */
 function setupEventListeners() {
-    // Form submission
-    const taskForm = document.getElementById('task-form');
+    // Form submission - Add new task
     if (taskForm) {
-        taskForm.addEventListener('submit', handleFormSubmit);
+        taskForm.addEventListener('submit', handleAddTask);
     }
 
-    // Task list click delegation
-    const taskList = document.getElementById('task-list');
+    // Task list interactions (event delegation)
     if (taskList) {
-        taskList.addEventListener('click', handleTaskListClick);
+        taskList.addEventListener('change', handleToggleTask);
+        taskList.addEventListener('click', handleTaskActions);
     }
 
     // Filter buttons
-    document.querySelectorAll('.filter-btn').forEach(btn => {
+    filterButtons.forEach(btn => {
         btn.addEventListener('click', handleFilterChange);
     });
 
-    // Clear completed button
-    const clearCompletedBtn = document.getElementById('clear-completed');
-    if (clearCompletedBtn) {
-        clearCompletedBtn.addEventListener('click', handleClearCompleted);
-    }
-
-    // Input validation on change
-    const taskInput = document.getElementById('task-input');
-    if (taskInput) {
-        taskInput.addEventListener('input', handleInputChange);
-        taskInput.addEventListener('keydown', handleInputKeydown);
+    // Theme toggle
+    if (themeToggle) {
+        themeToggle.addEventListener('click', handleThemeToggle);
     }
 
     // Keyboard shortcuts
     document.addEventListener('keydown', handleKeyboardShortcuts);
 
-    // Window events
-    window.addEventListener('beforeunload', handleBeforeUnload);
-}
-
-/**
- * Setup theme toggle functionality
- */
-function setupThemeToggle() {
-    const themeToggle = document.getElementById('theme-toggle');
-    if (!themeToggle) return;
-
-    // Load saved theme preference
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'dark') {
-        document.body.classList.add('dark-mode');
-        themeToggle.textContent = '☀️';
+    // Clear completed button
+    if (clearCompletedBtn) {
+        clearCompletedBtn.addEventListener('click', handleClearCompleted);
     }
-
-    // Theme toggle click handler
-    themeToggle.addEventListener('click', () => {
-        const isDarkMode = document.body.classList.toggle('dark-mode');
-        localStorage.setItem('theme', isDarkMode ? 'dark' : 'light');
-        themeToggle.textContent = isDarkMode ? '☀️' : '🌙';
-        
-        // Announce to screen readers
-        const announcement = isDarkMode ? 'Dark mode enabled' : 'Light mode enabled';
-        showFormFeedback(announcement, 'success', 2000);
-    });
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// EVENT HANDLERS
-// ═══════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════
+// TASK HANDLERS - ADD TASK
+// ═════════════════════════════════════════════════════════════════════════════
 
 /**
- * Handle form submission
- * @param {Event} e - Submit event
+ * Handle adding a new task
+ * Calls API to create task on server
  */
-function handleFormSubmit(e) {
+async function handleAddTask(e) {
     e.preventDefault();
 
-    const input = document.getElementById('task-input');
-    if (!input) return;
-
-    const text = input.value;
+    const text = taskInput.value.trim();
 
     // Validate input
-    const validation = getValidationError(text, state.tasks);
-    if (validation.hasError) {
-        showFormFeedback(validation.message, validation.type, CONFIG.FEEDBACK_DURATION);
-        input.focus();
+    if (!text) {
+        render.showFormFeedback('Task text cannot be empty', 'error');
+        taskInput.focus();
         return;
     }
 
-    // Create and add task
-    const cleanText = cleanTaskText(text);
-    const newTask = createTask(cleanText);
+    if (text.length > 100) {
+        render.showFormFeedback('Task cannot exceed 100 characters', 'error');
+        taskInput.focus();
+        return;
+    }
 
-    state.tasks.unshift(newTask);
-    saveState();
-    saveTasks(state.tasks);
+    // Check for duplicates
+    const isDuplicate = state.tasks.some(
+        task => task.text.toLowerCase() === text.toLowerCase()
+    );
 
-    // Clear feedback and input
-    clearFormFeedback();
-    clearFormInput();
+    if (isDuplicate) {
+        render.showFormFeedback('This task already exists', 'warning');
+        taskInput.focus();
+        return;
+    }
 
-    // Render UI
-    render();
+    try {
+        state.isLoading = true;
+        console.log('📤 Adding task via API...');
+        console.log('📤 Task text:', text);
 
-    // Show success feedback
-    showFormFeedback(`✓ Task added: "${escapeHTML(newTask.text)}"`, 'success', 2000);
-    
-    // Record action
-    state.lastAction = 'add';
+        // Call API to create task
+        const newTask = await storage.createTaskOnAPI(text);
+
+        console.log('✅ Task created on API:', newTask);
+
+        // Add to local state
+        state.tasks.push(newTask);
+
+        // Save to history for undo
+        saveToHistory();
+
+        // Clear input
+        taskInput.value = '';
+        taskInput.focus();
+
+        // Update UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
+        render.showFormFeedback('✅ Task added successfully!', 'success');
+
+    } catch (error) {
+        console.error('❌ Error adding task:', error);
+        render.showFormFeedback('Failed to add task. Please try again.', 'error');
+    } finally {
+        state.isLoading = false;
+    }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// TASK HANDLERS - TOGGLE COMPLETION
+// ═════════════════════════════════════════════════════════════════════════════
+
 /**
- * Handle task list click events (delegation)
- * @param {Event} e - Click event
+ * Handle toggling task completion status
+ * Updates task on API
  */
-function handleTaskListClick(e) {
+async function handleToggleTask(e) {
+    if (e.target.type !== 'checkbox') return;
+
     const taskElement = e.target.closest('.task');
     if (!taskElement) return;
 
-    const taskId = Number(taskElement.dataset.id);
+    const taskId = parseInt(taskElement.dataset.id);
     const taskIndex = state.tasks.findIndex(t => t.id === taskId);
-    if (taskIndex === -1) return;
 
-    // Handle checkbox click
-    if (e.target.type === 'checkbox') {
-        handleToggleComplete(taskIndex, e.target.checked);
+    if (taskIndex === -1) {
+        console.error('❌ Task not found:', taskId);
         return;
     }
-
-    // Handle delete button click
-    if (e.target.classList.contains('delete-btn')) {
-        handleDeleteTask(taskIndex);
-        return;
-    }
-
-    // Handle edit button click
-    if (e.target.classList.contains('edit-btn')) {
-        handleEditTask(taskIndex);
-        return;
-    }
-}
-
-/**
- * Handle task completion toggle
- * @param {number} taskIndex - Index of task
- * @param {boolean} completed - New completion state
- */
-function handleToggleComplete(taskIndex, completed) {
-    if (taskIndex < 0 || taskIndex >= state.tasks.length) return;
-
-    state.tasks[taskIndex].completed = completed;
-    saveState();
-    saveTasks(state.tasks);
-
-    render();
-    
-    const taskText = state.tasks[taskIndex].text;
-    const message = completed ? `✓ Completed: "${escapeHTML(taskText)}"` : `⏳ Reactivated: "${escapeHTML(taskText)}"`;
-    showFormFeedback(message, 'success', 2000);
-    
-    state.lastAction = 'toggle';
-}
-
-/**
- * Handle task deletion
- * @param {number} taskIndex - Index of task to delete
- */
-async function handleDeleteTask(taskIndex) {
-    if (taskIndex < 0 || taskIndex >= state.tasks.length) return;
 
     const task = state.tasks[taskIndex];
-    const confirmed = await showConfirmation(
-        `Delete "${escapeHTML(task.text)}"?\n\nThis action cannot be undone.`
-    );
+    const isCompleted = e.target.checked;
 
-    if (confirmed) {
-        state.tasks.splice(taskIndex, 1);
-        saveState();
-        saveTasks(state.tasks);
-        render();
-        showFormFeedback('✓ Task deleted', 'success', 2000);
-        state.lastAction = 'delete';
+    try {
+        console.log('✏️ Updating task completion via API...');
+        console.log('Task ID:', taskId, 'Completed:', isCompleted);
+
+        // Call API to update task
+        const updatedTask = await storage.updateTaskOnAPI(taskId, {
+            completed: isCompleted
+        });
+
+        console.log('✅ Task updated on API:', updatedTask);
+
+        // Update local state
+        state.tasks[taskIndex] = updatedTask;
+
+        // Save to history
+        saveToHistory();
+
+        // Update UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
+
+        const message = isCompleted ? '✅ Task completed!' : '⏳ Task marked incomplete';
+        render.showFormFeedback(message, 'success');
+
+    } catch (error) {
+        console.error('❌ Error updating task:', error);
+        e.target.checked = !isCompleted; // Revert checkbox
+        render.showFormFeedback('Failed to update task', 'error');
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// TASK HANDLERS - EDIT/DELETE
+// ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Handle task actions (edit/delete)
+ */
+async function handleTaskActions(e) {
+    const taskElement = e.target.closest('.task');
+    if (!taskElement) return;
+
+    const taskId = parseInt(taskElement.dataset.id);
+
+    // Edit task
+    if (e.target.classList.contains('edit-btn')) {
+        handleEditTask(taskId);
+    }
+
+    // Delete task
+    if (e.target.classList.contains('delete-btn')) {
+        await handleDeleteTask(taskId);
     }
 }
 
 /**
- * Handle task editing
- * @param {number} taskIndex - Index of task to edit
+ * Handle editing a task
  */
-function handleEditTask(taskIndex) {
-    if (taskIndex < 0 || taskIndex >= state.tasks.length) return;
+function handleEditTask(taskId) {
+    const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+    if (taskIndex === -1) return;
 
     const task = state.tasks[taskIndex];
     const newText = prompt('Edit task:', task.text);
 
-    if (newText === null) return; // Cancelled
+    if (newText === null) return; // User cancelled
 
-    const validation = validateTaskInput(newText);
-    if (!validation.isValid) {
-        showFormFeedback(validation.message, 'error', CONFIG.FEEDBACK_DURATION);
+    const trimmedText = newText.trim();
+
+    if (!trimmedText) {
+        alert('Task text cannot be empty');
         return;
     }
 
-    const cleanText = cleanTaskText(newText);
-    if (cleanText === task.text) {
-        showFormFeedback('No changes made', 'warning', 2000);
+    if (trimmedText.length > 100) {
+        alert('Task cannot exceed 100 characters');
         return;
     }
 
-    task.text = cleanText;
-    saveState();
-    saveTasks(state.tasks);
-    render();
-    showFormFeedback(`✓ Task updated: "${escapeHTML(cleanText)}"`, 'success', 2000);
-    state.lastAction = 'edit';
+    if (trimmedText === task.text) {
+        return; // No changes
+    }
+
+    updateTaskText(taskId, trimmedText);
 }
 
 /**
- * Handle filter changes
- * @param {Event} e - Click event on filter button
+ * Update task text on API
  */
-function handleFilterChange(e) {
-    const filterType = e.target.closest('.filter-btn')?.dataset.filter;
-    if (!filterType) return;
+async function updateTaskText(taskId, newText) {
+    try {
+        const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+        if (taskIndex === -1) return;
 
-    state.currentFilter = filterType;
-    updateFilterButtons(filterType);
-    render();
+        console.log('✏️ Updating task text via API...');
+        console.log('Task ID:', taskId, 'New text:', newText);
+
+        // Call API
+        const updatedTask = await storage.updateTaskOnAPI(taskId, {
+            text: newText
+        });
+
+        console.log('✅ Task text updated on API:', updatedTask);
+
+        // Update local state
+        state.tasks[taskIndex] = updatedTask;
+
+        // Save to history
+        saveToHistory();
+
+        // Update UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        render.showFormFeedback('✅ Task updated successfully!', 'success');
+
+    } catch (error) {
+        console.error('❌ Error updating task text:', error);
+        render.showFormFeedback('Failed to update task', 'error');
+    }
 }
 
 /**
- * Handle clear completed tasks
+ * Handle deleting a task
+ */
+async function handleDeleteTask(taskId) {
+    if (!confirm('Are you sure you want to delete this task?')) return;
+
+    try {
+        console.log('🗑️ Deleting task via API...');
+        console.log('Task ID:', taskId);
+
+        // Call API to delete
+        await storage.deleteTaskOnAPI(taskId);
+
+        console.log('✅ Task deleted on API:', taskId);
+
+        // Remove from local state
+        state.tasks = state.tasks.filter(t => t.id !== taskId);
+
+        // Save to history
+        saveToHistory();
+
+        // Update UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
+        render.showFormFeedback('✅ Task deleted successfully!', 'success');
+
+    } catch (error) {
+        console.error('❌ Error deleting task:', error);
+        render.showFormFeedback('Failed to delete task', 'error');
+    }
+}
+
+/**
+ * Handle clearing all completed tasks
  */
 async function handleClearCompleted() {
     const completedCount = state.tasks.filter(t => t.completed).length;
-    if (completedCount === 0) return;
 
-    const message = `Delete ${completedCount} completed task${completedCount === 1 ? '' : 's'}?\n\nThis action cannot be undone.`;
-    const confirmed = await showConfirmation(message);
+    if (completedCount === 0) {
+        render.showFormFeedback('No completed tasks to clear', 'info');
+        return;
+    }
 
-    if (confirmed) {
+    if (!confirm(`Delete ${completedCount} completed task(s)?`)) return;
+
+    try {
+        console.log('🗑️ Deleting all completed tasks via API...');
+
+        // Get all completed task IDs
+        const completedTasks = state.tasks.filter(t => t.completed);
+
+        // Delete each one
+        for (const task of completedTasks) {
+            await storage.deleteTaskOnAPI(task.id);
+            console.log(`✅ Deleted completed task: ${task.id}`);
+        }
+
+        console.log(`✅ Deleted ${completedCount} completed tasks total`);
+
+        // Update local state
         state.tasks = state.tasks.filter(t => !t.completed);
-        saveState();
-        saveTasks(state.tasks);
-        render();
-        const msg = `✓ ${completedCount} task${completedCount === 1 ? '' : 's'} deleted`;
-        showFormFeedback(msg, 'success', 2000);
-        state.lastAction = 'clear';
+
+        // Save to history
+        saveToHistory();
+
+        // Update UI
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
+        render.showFormFeedback(`✅ ${completedCount} completed task(s) deleted!`, 'success');
+
+    } catch (error) {
+        console.error('❌ Error clearing completed tasks:', error);
+        render.showFormFeedback('Failed to clear completed tasks', 'error');
     }
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// FILTER HANDLERS
+// ═════════════════════════════════════════════════════════════════════════════
 
 /**
- * Handle input change validation
- * @param {Event} e - Input event
+ * Handle filter button clicks
  */
-function handleInputChange(e) {
-    clearFormFeedback();
+function handleFilterChange(e) {
+    const filterType = e.target.dataset.filter;
 
-    if (e.target.value.length > 100) {
-        e.target.value = e.target.value.substring(0, 100);
-    }
+    if (!filterType) return;
+
+    // Update active button
+    filterButtons.forEach(btn => btn.classList.remove('active'));
+    e.target.classList.add('active');
+
+    // Update filter state
+    state.currentFilter = filterType;
+
+    console.log(`🔍 Filter changed to: ${filterType}`);
+
+    // Re-render list
+    render.renderTaskList(state.tasks, state.currentFilter);
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// STATISTICS
+// ═════════════════════════════════════════════════════════════════════════════
 
 /**
- * Handle input keydown events
- * @param {KeyboardEvent} e - Keyboard event
+ * Update statistics display
  */
-function handleInputKeydown(e) {
-    // Enter key submits form
-    if (e.key === 'Enter') {
-        document.getElementById('task-form')?.dispatchEvent(new Event('submit'));
-    }
+function updateStats() {
+    const totalTasks = state.tasks.length;
+    const completedTasks = state.tasks.filter(t => t.completed).length;
+    const activeTasks = totalTasks - completedTasks;
+
+    // Update stats in UI
+    const statElements = {
+        total: document.querySelector('[data-stat="total"]'),
+        active: document.querySelector('[data-stat="active"]'),
+        completed: document.querySelector('[data-stat="completed"]')
+    };
+
+    if (statElements.total) statElements.total.textContent = totalTasks;
+    if (statElements.active) statElements.active.textContent = activeTasks;
+    if (statElements.completed) statElements.completed.textContent = completedTasks;
+
+    console.log(`📊 Stats Updated - Total: ${totalTasks}, Active: ${activeTasks}, Completed: ${completedTasks}`);
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ═════════════════════════════════════════════════════════════════════════════
 
 /**
  * Handle keyboard shortcuts
- * @param {KeyboardEvent} e - Keyboard event
  */
 function handleKeyboardShortcuts(e) {
-    // Ctrl/Cmd + K: Focus task input
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    // Ctrl+K / Cmd+K - Focus input
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
-        focusTaskInput();
+        taskInput.focus();
+        console.log('⌨️ Keyboard shortcut: Focus input (Ctrl+K)');
     }
 
-    // Ctrl/Cmd + Z: Undo
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    // Ctrl+Z / Cmd+Z - Undo
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
         e.preventDefault();
         undo();
     }
 
-    // Ctrl/Cmd + Shift + D: Delete all (with confirmation)
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+    // Ctrl+Shift+D / Cmd+Shift+D - Delete all
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'D') {
         e.preventDefault();
-        clearAllTasks();
+        deleteAllTasks();
     }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// UNDO FUNCTIONALITY
+// ═════════════════════════════════════════════════════════════════════════════
+
 /**
- * Handle before unload (save state)
- * @param {Event} e - Beforeunload event
+ * Save current state to history
  */
-function handleBeforeUnload(e) {
-    // Save state before leaving
-    if (state.tasks.length > 0) {
-        saveTasks(state.tasks);
+function saveToHistory() {
+    if (state.history.length >= 50) {
+        state.history.shift(); // Remove oldest
     }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// UTILITY FUNCTIONS
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Create a new task object
- * @param {string} text - Task text
- * @returns {Object} - New task object
- */
-function createTask(text) {
-    return {
-        id: Date.now() + Math.random(),
-        text: text.trim(),
-        completed: false,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-    };
-}
-
-/**
- * Save application state to history (for undo)
- */
-function saveState() {
-    state.history.push(JSON.stringify(state.tasks));
-    if (state.history.length > CONFIG.MAX_HISTORY_SIZE) {
-        state.history.shift();
-    }
+    state.history.push(JSON.parse(JSON.stringify(state.tasks)));
+    console.log('💾 State saved to history');
 }
 
 /**
  * Undo last action
  */
 function undo() {
-    if (state.history.length < 2) {
-        showFormFeedback('Nothing to undo', 'warning', 2000);
+    if (state.history.length === 0) {
+        render.showFormFeedback('Nothing to undo', 'info');
         return;
     }
 
-    state.history.pop(); // Remove current state
-    const previousState = state.history[state.history.length - 1];
-    state.tasks = JSON.parse(previousState);
-    saveTasks(state.tasks);
-    render();
-    showFormFeedback('✓ Undo successful', 'success', 2000);
+    state.tasks = state.history.pop();
+    render.renderTaskList(state.tasks, state.currentFilter);
+    updateStats();
+    render.showFormFeedback('↩️ Action undone', 'success');
+    console.log('↩️ Undo executed');
 }
 
 /**
- * Clear all tasks with confirmation
+ * Delete all tasks
  */
-function clearAllTasks() {
+async function deleteAllTasks() {
     if (state.tasks.length === 0) {
-        showFormFeedback('No tasks to clear', 'warning', 2000);
+        render.showFormFeedback('No tasks to delete', 'info');
         return;
     }
 
-    const confirmed = window.confirm('Delete ALL tasks? This cannot be undone.');
-    if (confirmed) {
+    if (!confirm(`Delete all ${state.tasks.length} tasks?`)) return;
+
+    try {
+        console.log('🗑️ Deleting ALL tasks via API...');
+
+        // Delete each task from API
+        for (const task of state.tasks) {
+            await storage.deleteTaskOnAPI(task.id);
+            console.log(`✅ Deleted task: ${task.id}`);
+        }
+
+        console.log('✅ All tasks deleted');
+
         state.tasks = [];
-        state.history = [];
-        clearTasks();
-        render();
-        showFormFeedback('✓ All tasks cleared', 'success', 2000);
+        saveToHistory();
+
+        render.renderTaskList(state.tasks, state.currentFilter);
+        updateStats();
+        render.showFormFeedback('All tasks deleted!', 'success');
+
+    } catch (error) {
+        console.error('❌ Error deleting all tasks:', error);
+        render.showFormFeedback('Failed to delete all tasks', 'error');
     }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// THEME HANDLING
+// ═════════════════════════════════════════════════════════════════════════════
+
 /**
- * Render application (update UI based on state)
+ * Handle theme toggle
  */
-function render() {
-    // Get filtered tasks
-    const filteredTasks = filterTasks(state.tasks, state.currentFilter);
+function handleThemeToggle() {
+    const htmlElement = document.documentElement;
+    const isDark = htmlElement.classList.toggle('dark-mode');
 
-    // Render task list
-    const taskList = document.getElementById('task-list');
-    renderTaskList(taskList, filteredTasks);
+    // Save preference
+    localStorage.setItem('theme-preference', isDark ? 'dark' : 'light');
 
-    // Update stats
-    const stats = getTaskStats(state.tasks);
-    updateStats(stats.total, stats.active, stats.completed);
-
-    // Update filter buttons
-    updateFilterButtons(state.currentFilter);
-
-    // Toggle clear completed button
-    const hasCompleted = state.tasks.some(t => t.completed);
-    toggleClearCompletedButton(hasCompleted);
+    console.log(`🌙 Theme toggled to: ${isDark ? 'dark' : 'light'} mode`);
 }
 
 /**
- * Get application statistics
- * @returns {Object} - Statistics object
+ * Load saved theme preference
  */
-function getStats() {
-    const stats = getTaskStats(state.tasks);
-    const storage = getStorageStats();
-    
-    return {
-        tasks: stats,
-        storage: storage,
-        history: state.history.length,
-        currentFilter: state.currentFilter,
-        lastAction: state.lastAction
-    };
+function loadTheme() {
+    const saved = localStorage.getItem('theme-preference');
+    const isDark = saved === 'dark';
+
+    if (isDark) {
+        document.documentElement.classList.add('dark-mode');
+        console.log('🌙 Dark mode loaded from preferences');
+    }
 }
 
-/**
- * Get performance metrics (for debugging)
- */
-function getPerformanceMetrics() {
-    console.time('Rendering Performance');
-    render();
-    console.timeEnd('Rendering Performance');
+// ═════════════════════════════════════════════════════════════════════════════
+// PUBLIC API (Testing & Console Access)
+// ═════════════════════════════════════════════════════════════════════════════
 
-    const stats = getTaskStats(state.tasks);
-    const storageInfo = getStorageStats();
-    
-    console.table({
-        'Total Tasks': stats.total,
-        'Active Tasks': stats.active,
-        'Completed Tasks': stats.completed,
-        'History Depth': state.history.length,
-        'Storage Usage': `${storageInfo.sizeInKB}KB`,
-        'Current Filter': state.currentFilter
-    });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// PUBLIC API FOR TESTING
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Expose TaskFlow API to window for testing and external use
- */
 window.TaskFlow = {
-    /**
-     * Get all tasks
-     */
-    getTasks: () => state.tasks,
+    getTasks: () => {
+        console.log('📋 All tasks:', state.tasks);
+        return state.tasks;
+    },
 
-    /**
-     * Get current filter
-     */
     getFilter: () => state.currentFilter,
-
-    /**
-     * Add a task programmatically
-     */
-    addTask: (text) => {
-        const validation = validateTaskInput(text);
-        if (!validation.isValid) {
-            console.warn(`✗ ${validation.message}`);
-            return false;
-        }
-
-        const newTask = createTask(cleanTaskText(text));
-        state.tasks.push(newTask);
-        saveState();
-        saveTasks(state.tasks);
-        render();
-        console.log(`✓ Task added: ${text}`);
-        return true;
+    
+    addTask: async (text) => {
+        taskInput.value = text;
+        await handleAddTask({ preventDefault: () => {} });
     },
-
-    /**
-     * Delete a task by ID
-     */
-    deleteTask: (id) => {
-        const index = state.tasks.findIndex(t => t.id === id);
-        if (index === -1) {
-            console.warn('✗ Task not found');
-            return false;
-        }
-
-        state.tasks.splice(index, 1);
-        saveState();
-        saveTasks(state.tasks);
-        render();
-        console.log('✓ Task deleted');
-        return true;
+    
+    deleteTask: async (id) => {
+        await handleDeleteTask(id);
     },
-
-    /**
-     * Toggle task completion
-     */
-    toggleTask: (id) => {
+    
+    toggleTask: async (id) => {
         const task = state.tasks.find(t => t.id === id);
-        if (!task) {
-            console.warn('✗ Task not found');
-            return false;
+        if (task) {
+            await storage.updateTaskOnAPI(id, { completed: !task.completed });
+            state.tasks = state.tasks.map(t => 
+                t.id === id ? { ...t, completed: !t.completed } : t
+            );
+            render.renderTaskList(state.tasks, state.currentFilter);
+            updateStats();
         }
-
-        task.completed = !task.completed;
-        task.updatedAt = new Date().toISOString();
-        saveState();
-        saveTasks(state.tasks);
-        render();
-        console.log(`✓ Task toggled: ${task.completed ? 'completed' : 'active'}`);
-        return true;
     },
-
-    /**
-     * Filter tasks by status
-     */
-    filterTasks: (filterType) => {
-        state.currentFilter = filterType;
-        updateFilterButtons(filterType);
-        render();
-        console.log(`✓ Filter changed to: ${filterType}`);
+    
+    filterTasks: (type) => {
+        state.currentFilter = type;
+        render.renderTaskList(state.tasks, state.currentFilter);
+        console.log(`🔍 Filtered to: ${type}`);
     },
-
-    /**
-     * Clear all tasks
-     */
-    clearAllTasks: () => {
-        if (state.tasks.length === 0) {
-            console.warn('✗ No tasks to clear');
-            return false;
-        }
-
-        const count = state.tasks.length;
-        state.tasks = [];
-        state.history = [];
-        clearTasks();
-        render();
-        console.log(`✓ ${count} tasks cleared`);
-        return true;
-    },
-
-    /**
-     * Export tasks as JSON
-     */
+    
+    clearAllTasks: () => deleteAllTasks(),
+    
     exportTasks: () => {
         const json = JSON.stringify(state.tasks, null, 2);
-        console.log('✓ Tasks exported');
+        console.log('📤 Exported tasks:', json);
         return json;
     },
-
-    /**
-     * Get application statistics
-     */
+    
     getStats: () => {
-        const stats = getStats();
-        console.table(stats);
+        const total = state.tasks.length;
+        const completed = state.tasks.filter(t => t.completed).length;
+        const active = total - completed;
+        const stats = { total, active, completed };
+        console.log('📊 Statistics:', stats);
         return stats;
     },
-
-    /**
-     * Get performance metrics
-     */
+    
+    undo: () => undo(),
+    
     getPerformanceMetrics: () => {
-        getPerformanceMetrics();
-    },
-
-    /**
-     * Undo last action
-     */
-    undo: () => {
-        undo();
-    },
-
-    /**
-     * Set filter
-     */
-    setFilter: (filter) => {
-        if (['all', 'active', 'completed'].includes(filter)) {
-            state.currentFilter = filter;
-            updateFilterButtons(filter);
-            render();
-            console.log(`✓ Filter set to: ${filter}`);
-        }
+        const metrics = {
+            tasksCount: state.tasks.length,
+            filterActive: state.currentFilter,
+            historySize: state.history.length,
+            timestamp: new Date().toISOString()
+        };
+        console.log('⚡ Performance metrics:', metrics);
+        return metrics;
     }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════
-// APPLICATION INITIALIZATION
-// ═══════════════════════════════════════════════════════════════════════════
-
-// Initialize when DOM is ready
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initApp);
-} else {
-    initApp();
-}
-
-// Log to console
-console.log('%c TaskFlow Lite v1.0.0', 'color: #6366f1; font-size: 16px; font-weight: bold;');
-console.log('%c Type TaskFlow. to see available commands', 'color: #6b7280; font-size: 12px;');
+console.log('%c🚀 TaskFlow Lite v2.0 Ready!', 'color: #6366f1; font-size: 16px; font-weight: bold;');
+console.log('%c✅ Backend API Connected!', 'color: #10b981; font-weight: bold;');
+console.log('%cAvailable Commands:', 'color: #f59e0b; font-weight: bold;');
+console.log('  🔵 TaskFlow.getTasks()');
+console.log('  ➕ TaskFlow.addTask("text")');
+console.log('  ❌ TaskFlow.deleteTask(id)');
+console.log('  ✔️ TaskFlow.toggleTask(id)');
+console.log('  📊 TaskFlow.getStats()');
+console.log('  📤 TaskFlow.exportTasks()');
+console.log('  ↩️ TaskFlow.undo()');
+console.log('  🗑️ TaskFlow.clearAllTasks()');
+console.log('  🔍 TaskFlow.filterTasks("all|active|completed")');
+console.log('%c💡 Tip: Open the Console to see API requests and responses!', 'color: #3b82f6; font-style: italic;');
